@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Neon Trader — HSK Testnet Dashboard</title>
+<style>
+  :root { --bg:#0b0e14; --card:#141926; --card2:#1a2033; --line:#26304a; --txt:#e6eaf2; --mut:#8b93a7; --green:#34d399; --red:#f87171; --amber:#fbbf24; --blue:#60a5fa; --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--txt); font:14px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
+  header { padding:16px 20px; border-bottom:1px solid var(--line); display:flex; flex-wrap:wrap; gap:8px 20px; align-items:baseline; }
+  header h1 { margin:0; font-size:20px; }
+  header .sub { color:var(--mut); font-size:13px; }
+  .badge { display:inline-block; padding:2px 8px; border-radius:999px; font-size:12px; font-weight:600; }
+  .b-green { background:#064e3b; color:var(--green); } .b-red { background:#450a0a; color:var(--red); }
+  .b-amber { background:#451a03; color:var(--amber); } .b-blue { background:#172554; color:var(--blue); }
+  .b-grey { background:#1f2937; color:var(--mut); }
+  main { padding:16px 20px 40px; display:grid; gap:16px; max-width:1200px; margin:0 auto; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  @media (max-width:800px){ .grid2{grid-template-columns:1fr;} }
+  section { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px 16px; }
+  section h2 { margin:0 0 10px; font-size:15px; letter-spacing:.02em; }
+  .kv { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:8px 16px; }
+  .kv div b { display:block; font-size:12px; color:var(--mut); font-weight:500; }
+  .kv div span { font-size:15px; }
+  .mono { font-family:var(--mono); font-size:12.5px; word-break:break-all; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--mut); font-weight:500; font-size:12px; }
+  .num { text-align:right; font-variant-numeric:tabular-nums; }
+  .pos { color:var(--green); } .neg { color:var(--red); }
+  .pill { display:inline-block; padding:1px 8px; border-radius:999px; font-size:12px; font-weight:600; }
+  .pill.buy { background:#064e3b; color:var(--green); } .pill.sell { background:#450a0a; color:var(--red); }
+  .pill.none { background:#1f2937; color:var(--mut); }
+  details { margin-top:4px; } summary { cursor:pointer; color:var(--blue); font-size:12.5px; }
+  .rationale { font-size:12.5px; color:var(--mut); white-space:pre-wrap; word-break:break-word; }
+  .cap { display:flex; justify-content:space-between; gap:10px; padding:6px 0; border-bottom:1px solid var(--line); }
+  .cap:last-child { border-bottom:0; }
+  .cap .cname { color:var(--mut); font-size:13px; } .cap .cname small { display:block; color:#5b6376; font-size:11.5px; }
+  .err { background:#450a0a; color:#fecaca; padding:8px 10px; border-radius:8px; font-size:13px; }
+  .mut { color:var(--mut); } .small { font-size:12.5px; }
+  footer { color:var(--mut); font-size:12px; padding:0 20px 20px; max-width:1200px; margin:0 auto; }
+  #status-line { margin-left:auto; font-size:12.5px; color:var(--mut); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Neon Trader <span class="badge b-blue">HSK TESTNET · chain 133</span></h1>
+  <span class="sub">AI agent trading — read-only dashboard (no trades, no signatures)</span>
+  <span id="status-line">loading…</span>
+</header>
+<main>
+  <section id="agent-sec"><h2>Agent status</h2><div id="agent">loading…</div></section>
+
+  <section><h2>Signals — Flow fee-3000 pools</h2><div id="markets">loading…</div></section>
+
+  <div class="grid2">
+    <section><h2>Positions &amp; P&amp;L <span class="mut small">(paper / testnet)</span></h2><div id="positions">loading…</div></section>
+    <section><h2>Risk caps</h2><div id="risk">loading…</div></section>
+  </div>
+
+  <div class="grid2">
+    <section><h2>PolicyVaults</h2><div id="vaults">loading…</div></section>
+    <section><h2>Wallet — burner</h2><div id="balances">loading…</div></section>
+  </div>
+
+  <section><h2>Decision journal <span class="mut small">(hash-chained)</span></h2><div id="journal">loading…</div></section>
+</main>
+<footer>Neon Trader — HSK Chain Horizon Hackathon, Track 1 (AI Agent Trading). Dashboard reads live testnet data only. Trades execute through the PolicyVault (Day 4) after the user deploys it; the agent never holds a signing key in this workspace.</footer>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const fmt = (n, d=2) => (n === null || n === undefined || !isFinite(n)) ? '—' : Number(n).toLocaleString('en-US', {minimumFractionDigits:d, maximumFractionDigits:d});
+const fmtInt = (n) => (n === null || n === undefined) ? '—' : Number(n).toLocaleString('en-US');
+const short = (h) => h ? h.slice(0,10) + '…' + h.slice(-6) : '—';
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+function badgeFor(dir) {
+  if (dir === 'buy') return '<span class="pill buy">BUY</span>';
+  if (dir === 'sell') return '<span class="pill sell">SELL</span>';
+  return '<span class="pill none">NO TRADE</span>';
+}
+function capBadge(st) {
+  if (st === 'breached') return '<span class="badge b-red">BREACHED</span>';
+  if (st === 'warn') return '<span class="badge b-amber">NEAR LIMIT</span>';
+  return '<span class="badge b-green">OK</span>';
+}
+
+async function load() {
+  try {
+    const res = await fetch('/api/status');
+    const s = await res.json();
+    if (s.error) throw new Error(s.error);
+    render(s);
+  } catch (e) {
+    $('status-line').innerHTML = '<span class="badge b-red">ERROR</span> ' + esc(e.message);
+  }
+}
+
+function render(s) {
+  const stale = s.stale ? ' <span class="badge b-amber">STALE — showing last good data</span>' : '';
+  $('status-line').innerHTML = `block #${fmtInt(s.network.blockNumber)} · updated ${esc(new Date(s.generatedAt).toLocaleTimeString())} · refreshes every 15s${stale}`;
+
+  // Agent
+  const a = s.agent;
+  $('agent').innerHTML = `<div class="kv">
+    <div><b>Mode</b><span>${esc(a.mode)}</span></div>
+    <div><b>Address</b><span class="mono">${esc(a.address)}</span></div>
+    <div><b>Epoch (UTC)</b><span>${esc(a.epochDay)}</span></div>
+    <div><b>Last cycle</b><span>${a.lastCycleAt ? esc(new Date(a.lastCycleAt).toLocaleString()) : '—'}</span></div>
+    <div><b>Trades today</b><span>${a.tradesToday}</span></div>
+    <div><b>Epoch spend</b><span>${fmt(a.epochSpendUsd)} / 250 tUSDT</span></div>
+    <div><b>Realised PnL today</b><span class="${a.realizedPnlTodayUsd < 0 ? 'neg' : 'pos'}">${fmt(a.realizedPnlTodayUsd)} tUSDT</span></div>
+  </div>`;
+
+  // Markets
+  $('markets').innerHTML = s.markets.map(m => {
+    if (m.error) return `<div class="err"><b>${esc(m.label)}</b> — live read failed: ${esc(m.error)}</div>`;
+    const o = m.oracle, d = m.decision;
+    const gapCls = Math.abs(m.gapBps) >= 150 ? (m.gapBps > 0 ? 'neg' : 'pos') : '';
+    return `<h3 style="margin:12px 0 6px">${esc(m.label)} <span class="mut small mono">${esc(m.pool)}</span> · fee ${m.fee} ${badgeFor(d.direction)}</h3>
+    <div class="kv">
+      <div><b>Spot (tUSDT/base)</b><span>${fmt(m.spot, 6)}</span></div>
+      <div><b>5m TWAP</b><span>${fmt(m.twap5m, 6)}</span></div>
+      <div><b>1h TWAP</b><span>${fmt(m.twap1h, 6)}</span></div>
+      <div><b>Gap spot − TWAP</b><span class="${gapCls}">${m.gapBps} bps</span></div>
+      <div><b>Quoter impact (100 tUSDT)</b><span>${fmt(m.impactBps, 1)} bps</span></div>
+      <div><b>Liquidity</b><span class="mono">${fmtInt(m.liquidity)}</span></div>
+      <div><b>Oracle (Supra ${o.populated ? '' : 'UNPOPULATED'})</b><span>$${fmt(o.price, 6)} · age ${fmtInt(o.ageSec)}s ${o.fresh ? '<span class="badge b-green">fresh</span>' : '<span class="badge b-red">stale</span>'}</span></div>
+      <div><b>Pool vs oracle</b><span>${fmt(o.deviationBps, 1)} bps (cap 250)</span></div>
+      <div><b>Decision size / edge</b><span>${fmt(d.sizeUsd)} tUSDT · ${fmt(d.expectedEdgeBps, 1)} bps</span></div>
+    </div>
+    <details><summary>Decision rationale + checks</summary>
+      <p class="rationale">${esc(d.rationale)}</p>
+      <p class="small mut">gap: ${esc(d.checks.gap)} · impact: ${esc(d.checks.impact)} · oracle: ${esc(d.checks.oracle)} · risk: ${esc(d.checks.risk)} · balance: ${esc(d.checks.balance)}<br>rationaleHash <span class="mono">${esc(d.rationaleHash)}</span></p>
+    </details>
+    ${m.stops && m.stops.length ? `<div class="err">${m.stops.map(esc).join('<br>')}</div>` : ''}`;
+  }).join('');
+
+  // Positions & PnL
+  const p = s.pnl;
+  let posHtml = `<div class="kv" style="margin-bottom:10px">
+    <div><b>Realised today</b><span class="${p.realizedTodayUsd < 0 ? 'neg' : 'pos'}">${fmt(p.realizedTodayUsd)} tUSDT</span></div>
+    <div><b>Unrealised (open)</b><span class="${p.unrealizedUsd < 0 ? 'neg' : 'pos'}">${fmt(p.unrealizedUsd)} tUSDT</span></div>
+    <div><b>Total</b><span class="${p.totalUsd < 0 ? 'neg' : 'pos'}">${fmt(p.totalUsd)} tUSDT</span></div>
+  </div>`;
+  if (!s.positions.length) {
+    posHtml += '<p class="mut">No open positions. A BUY decision opens a long; a SELL closes it. Fork-test vault trades live in the journal, not in state.</p>';
+  } else {
+    posHtml += `<table><tr><th>Market</th><th class="num">Entry</th><th class="num">Current</th><th class="num">Size</th><th class="num">Unrealised</th><th>Stop / TP</th></tr>` +
+      s.positions.map(x => `<tr><td>${esc(x.market)}</td><td class="num">${fmt(x.entryPrice, 6)}</td><td class="num">${fmt(x.currentPrice, 6)}</td><td class="num">${fmt(x.sizeUsd)} tUSDT</td><td class="num ${x.unrealizedPnlUsd < 0 ? 'neg' : 'pos'}">${fmt(x.unrealizedPnlUsd)}</td><td>${fmt(x.stopPrice, 6)} / ${fmt(x.takeProfitPrice, 6)}</td></tr>`).join('') + '</table>';
+  }
+  $('positions').innerHTML = posHtml;
+
+  // Risk caps
+  $('risk').innerHTML = s.risk.caps.map(c =>
+    `<div class="cap"><span class="cname">${esc(c.name)}<small>${esc(c.detail)}</small></span>
+    <span>${c.current === null ? '' : fmt(c.current) + ' '} / ${fmt(c.limit)} ${esc(c.unit)} ${capBadge(c.status)}</span></div>`
+  ).join('') + `<p class="small mut">Limits mirror contracts/DESIGN.md. The vault enforces the same caps on-chain; off-chain checks run first in the decision pipeline.</p>`;
+
+  // Vaults
+  $('vaults').innerHTML = s.vaults.map(v => {
+    if (!v.deployed) return `<div><b>${esc(v.market)}</b> — <span class="badge b-amber">NOT DEPLOYED</span><p class="small mut">${esc(v.note)}</p></div>`;
+    return `<div><b>${esc(v.market)}</b> — <span class="badge b-green">DEPLOYED</span>
+      <span class="mono small">${esc(v.address)}</span>
+      <div class="kv" style="margin-top:6px">
+        <div><b>NAV</b><span>${fmt(v.navQuote)} tUSDT</span></div>
+        <div><b>Exposure</b><span>${fmt(v.exposureQuote)} tUSDT</span></div>
+        <div><b>Epoch spend</b><span>${fmt(v.epochSpend)} tUSDT</span></div>
+        <div><b>Loss today</b><span>${fmt(v.realizedLossToday)} tUSDT</span></div>
+        <div><b>Paused / Frozen</b><span>${v.paused ? 'PAUSED' : 'no'} / ${v.frozen ? 'FROZEN' : 'no'}</span></div>
+        <div><b>Vault spot / oracle</b><span>${fmt(v.spotPrice, 6)} / ${fmt(v.oraclePrice, 6)}</span></div>
+      </div>${v.note ? `<p class="small mut">${esc(v.note)}</p>` : ''}</div>`;
+  }).join('');
+
+  // Balances
+  const b = s.balances;
+  $('balances').innerHTML = `<div class="kv">
+    <div><b>tHSK (gas)</b><span>${fmt(b.tHsk, 4)}</span></div>
+    <div><b>tUSDT</b><span>${fmt(b.tUsdt)}</span></div>
+    <div><b>tWBTC</b><span>${fmt(b.tWbtc, 6)}</span></div>
+    <div><b>tWHSK</b><span>${fmt(b.tWhsk)}</span></div>
+    <div><b>Router allowances</b><span class="small">tUSDT ${fmt(b.routerAllowances.tUsdt)} · tWBTC ${fmt(b.routerAllowances.tWbtc, 6)} · tWHSK ${fmt(b.routerAllowances.tWhsk)}</span></div>
+    <div><b>Router</b><span class="mono">${esc(b.router)}</span></div>
+  </div><p class="small mut">Allowances are 0 until the user approves the router in the HSKSwap app or explorer — expected before any live trade.</p>`;
+
+  // Journal
+  const j = s.journal;
+  $('journal').innerHTML =
+    `<p>${j.entries} entries · chain <b>${j.valid ? '<span class="badge b-green">VALID</span>' : '<span class="badge b-red">BROKEN at #' + j.firstBadIndex + '</span>'}</b> <span class="mut small">(each entry hashes the previous one; rationaleHash = sha256 of the decision text)</span></p>` +
+    (j.tail.length ? `<table><tr><th>Time (UTC)</th><th>Kind</th><th>Market</th><th>Decision</th><th class="num">Size</th><th class="num">Edge</th><th>Hash</th></tr>` +
+      j.tail.map(e => `<tr><td class="small">${e.ts ? esc(new Date(e.ts).toLocaleString()) : '—'}</td><td>${esc(e.kind ?? '')}</td><td>${esc(e.market ?? '')}</td><td>${badgeFor(e.direction)}${e.note ? `<br><span class="small mut">${esc(e.note)}</span>` : ''}</td><td class="num">${e.sizeUsd !== undefined ? fmt(e.sizeUsd) : '—'}</td><td class="num">${e.edgeBps !== undefined ? fmt(e.edgeBps, 1) : '—'}</td><td class="mono">${short(e.hash)}</td></tr>${e.rationale ? `<tr><td colspan="7" class="rationale">${esc(e.rationale)}</td></tr>` : ''}`).join('') + '</table>'
+    : '<p class="mut">Journal is empty — run <span class="mono">npm run day3</span> for a live cycle.</p>');
+}
+
+load();
+setInterval(load, 15000);
+</script>
+</body>
+</html>
